@@ -21,8 +21,10 @@ FROM eclipse-temurin:17-jre-jammy AS runtime
 
 WORKDIR /app
 
-# Install health check dependency
+# Patch vulnerable runtime packages and install health check dependency
 RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        --only-upgrade libc-bin libc6 locales && \
     apt-get install -y --no-install-recommends curl && \
     rm -rf /var/lib/apt/lists/*
 
