@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -53,8 +54,10 @@ pipeline {
 
             post {
                 always {
-                    junit testResults: '**/target/surefire-reports/TEST-*.xml',
-                          allowEmptyResults: true
+                    junit(
+                        testResults: '**/target/surefire-reports/TEST-*.xml',
+                        allowEmptyResults: true
+                    )
                 }
             }
         }
@@ -153,34 +156,34 @@ pipeline {
                 )
             }
 
-stage('Deploy to Azure VM') {
-    steps {
-        withCredentials([
-            sshUserPrivateKey(
-                credentialsId: 'petclinic-deploy-ssh',
-                keyFileVariable: 'SSH_KEY',
-                usernameVariable: 'SSH_USER'
-            )
-        ]) {
-            sh '''
-                set +x
-
-                ssh -i "$SSH_KEY" \
-                    -o BatchMode=yes \
-                    -o IdentitiesOnly=yes \
-                    -o ConnectTimeout=10 \
-                    -o StrictHostKeyChecking=yes \
-                    -o UserKnownHostsFile=/etc/ssh/petclinic_known_hosts \
-                    "$SSH_USER@10.0.1.4" \
-                    "sudo -n -H /usr/local/sbin/petclinic-deploy $IMAGE_TAG"
-            '''
-        }
-    }
-}
-
             post {
                 always {
                     sh 'docker logout "$ACR_LOGIN_SERVER" || true'
+                }
+            }
+        }
+
+        stage('Deploy to Azure VM') {
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'petclinic-deploy-ssh',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+
+                        ssh -i "$SSH_KEY" \
+                            -o BatchMode=yes \
+                            -o IdentitiesOnly=yes \
+                            -o ConnectTimeout=10 \
+                            -o StrictHostKeyChecking=yes \
+                            -o UserKnownHostsFile=/etc/ssh/petclinic_known_hosts \
+                            "$SSH_USER@10.0.1.4" \
+                            "sudo -n -H /usr/local/sbin/petclinic-deploy $IMAGE_TAG"
+                    '''
                 }
             }
         }
