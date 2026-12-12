@@ -17,6 +17,10 @@ pipeline {
         ))
     }
 
+    triggers {
+        pollSCM('H/5 * * * *')
+    }
+
     environment {
         JAVA_TOOL_OPTIONS = '-Duser.timezone=UTC'
         ACR_NAME = 'acrpetclinicdevcin001'
