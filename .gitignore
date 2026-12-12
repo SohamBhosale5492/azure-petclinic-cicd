@@ -50,6 +50,3 @@ _site/
 ### JMeter ###
 jmeter.log
 *.jtl
-
-# Local deployment credentials
-/deploy/.env
