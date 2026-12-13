@@ -1,181 +1,88 @@
-# Spring PetClinic Sample Application [![Build Status](https://github.com/spring-projects/spring-petclinic/actions/workflows/maven-build.yml/badge.svg)](https://github.com/spring-projects/spring-petclinic/actions/workflows/maven-build.yml)[![Build Status](https://github.com/spring-projects/spring-petclinic/actions/workflows/gradle-build.yml/badge.svg)](https://github.com/spring-projects/spring-petclinic/actions/workflows/gradle-build.yml)
+# DevOps on Azure — Spring PetClinic CI/CD
 
-[![Open in Gitpod](https://gitpod.io/button/open-in-gitpod.svg)](https://gitpod.io/#https://github.com/spring-projects/spring-petclinic) [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://github.com/codespaces/new?hide_repo_select=true&ref=main&repo=7517918)
+| File                                | Purpose                                |
+| ----------------------------------- | -------------------------------------- |
+| [Jenkinsfile](Jenkinsfile)          | Automated CI/CD pipeline               |
+| [Dockerfile](Dockerfile)            | Multi-stage application image          |
+| [compose.yaml](deploy/compose.yaml) | Application and MySQL services         |
+| [deploy.sh](deploy/deploy.sh)       | Deployment, health checks and rollback |
+| [.env.example](deploy/.env.example) | Configuration template                 |
 
-## Understanding the Spring Petclinic application with a few diagrams
+An end-to-end CI/CD project on Microsoft Azure that automatically builds, tests, scans and deploys a Spring Boot application using Jenkins and Docker.
 
-See the presentation here:  
-[Spring Petclinic Sample Application (legacy slides)](https://speakerdeck.com/michaelisvy/spring-petclinic-sample-application?slide=20)
+I used the open-source [Spring PetClinic](https://github.com/spring-projects/spring-petclinic) application to focus on the DevOps side of software delivery — cloud infrastructure, pipeline automation, security and deployment recovery.
 
-> **Note:** These slides refer to a legacy, pre–Spring Boot version of Petclinic and may not reflect the current Spring Boot–based implementation.  
-> For up-to-date information, please refer to this repository and its documentation.
+## Project highlights
 
+|           83/83 tests passed           |          2m 17s pipeline          |                  Automatic rollback                  |
+| :------------------------------------: | :-------------------------------: | :--------------------------------------------------: |
+| Zero failures in the verified test run | Successful SCM-triggered Build #7 | Previous healthy image restored in a controlled test |
 
-## Run Petclinic locally
+## Architecture
 
-Spring Petclinic is a [Spring Boot](https://spring.io/guides/gs/spring-boot) application built using [Maven](https://spring.io/guides/gs/maven/) or [Gradle](https://spring.io/guides/gs/gradle/).
-Java 17 or later is required for the build, and the application can run with Java 17 or newer.
+![DevOps on Azure architecture](docs/architecture.png)
 
-You first need to clone the project locally:
+The environment uses two Ubuntu VMs in separate subnets of an Azure virtual network: one for Jenkins and one for the application. Azure Container Registry (ACR) stores versioned images. Jenkins deploys over private SSH, and the application runs alongside MySQL using Docker Compose.
 
-```bash
-git clone https://github.com/spring-projects/spring-petclinic.git
-cd spring-petclinic
-```
-If you are using Maven, you can start the application on the command-line as follows:
+## CI/CD workflow
 
-```bash
-./mvnw spring-boot:run
-```
-With Gradle, the command is as follows:
+1. **Trigger** — Jenkins detects changes on the GitHub `develop` branch through SCM polling every five minutes.
+2. **Build & test** — Maven compiles the application, executes tests and archives the JAR.
+3. **Containerize & scan** — Docker builds the image; Trivy blocks publishing if fixable HIGH or CRITICAL vulnerabilities are found.
+4. **Publish** — Jenkins pushes the scanned image to ACR using its Azure managed identity.
+5. **Deploy & verify** — The application VM pulls the image, updates the application container and checks its health. If deployment fails, the previous working image is restored.
 
-```bash
-./gradlew bootRun
-```
+![Successful automatically triggered Jenkins pipeline](docs/evidence/jenkins-success.png)
 
-You can then access the Petclinic at <http://localhost:8080/>.
+## Technology stack
 
-<img width="1042" alt="petclinic-screenshot" src="https://cloud.githubusercontent.com/assets/838318/19727082/2aee6d6c-9b8e-11e6-81fe-e889a5ddfded.png">
+| Area                     | Tools                                                |
+| ------------------------ | ---------------------------------------------------- |
+| Cloud                    | Azure VMs, ACR, VNet, NSGs, Managed Identities, RBAC |
+| CI/CD                    | Jenkins, Git, GitHub                                 |
+| Containers               | Docker, Docker Compose                               |
+| Build & security         | Java 17, Maven, JUnit, Trivy                         |
+| Application & automation | Spring Boot, MySQL 8.4, Ubuntu, Bash                 |
 
-You can, of course, run Petclinic in your favorite IDE.
-See below for more details.
+## Security and reliability
 
-## Building a Container
+- Multi-stage Docker build with a non-root application user and restricted container privileges.
+- Managed identity authentication to ACR (`AcrPush` for Jenkins, `AcrPull` for the application VM).
+- Private SSH deployment with a dedicated credential, verified host key and restricted sudo permissions.
+- Application health checks, persistent MySQL storage and automatic rollback.
 
-There is no `Dockerfile` in this project. You can build a container image (if you have a docker daemon) using the Spring Boot build plugin:
+### What I tested
 
-```bash
-./mvnw spring-boot:build-image
-```
+| Scenario          | Actual result                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Automated build   | Build #7 triggered by an SCM change and completed successfully in 2m 17s.                                                             |
+| Vulnerable image  | Build #2 detected three HIGH glibc package findings and blocked publishing. After patching, Build #3 passed the security gate.        |
+| Failed deployment | A deliberately unhealthy image was rejected. The deployment script restored the previous image and the health endpoint returned `UP`. |
 
-## Running the Container Image
+[View security gate evidence](docs/evidence/security-gate.png) · [View deployment and rollback details](docs/project-guide.md#automatic-rollback-a-controlled-failure-test)
 
-```bash
-docker images | grep petclinic
-docker run -p 8080:8080 docker.io/library/spring-petclinic:latest
-```
+## Running application
 
-## In case you find a bug/suggested improvement for Spring Petclinic
+![Spring PetClinic application deployed on Azure](docs/evidence/petclinic-home.png)
 
-Our issue tracker is available [here](https://github.com/spring-projects/spring-petclinic/issues).
+The application and its database-backed Owners page were verified through an SSH tunnel.
 
-## Database configuration
+## Explore the project
 
-In its default configuration, Petclinic uses an in-memory database (H2) which
-gets populated at startup with data. The h2 console is exposed at `http://localhost:8080/h2-console`,
-and it is possible to inspect the content of the database using the `jdbc:h2:mem:<uuid>` URL. The UUID is printed at startup to the console.
+| File                  | Purpose                                             |
+| --------------------- | --------------------------------------------------- |
+| `Jenkinsfile`         | Automated build, test, scan, publish and deployment |
+| `Dockerfile`          | Multi-stage application image                       |
+| `deploy/compose.yaml` | Application and MySQL services                      |
+| `deploy/deploy.sh`    | Health checks and rollback                          |
+| `deploy/.env.example` | Configuration template without real secrets         |
 
-A similar setup is provided for MySQL and PostgreSQL if a persistent database configuration is needed. Note that whenever the database type changes, the app needs to run with a different profile: `spring.profiles.active=mysql` for MySQL or `spring.profiles.active=postgres` for PostgreSQL. See the [Spring Boot documentation](https://docs.spring.io/spring-boot/how-to/properties-and-configuration.html#howto.properties-and-configuration.set-active-spring-profiles) for more detail on how to set the active profile.
+**[Local setup, Azure operations and technical notes →](docs/project-guide.md)**
 
-You can start MySQL or PostgreSQL locally with whatever installer works for your OS or use docker:
+This is a development environment, not a highly available production deployment. VMs are deallocated when not in use; no permanent public demo is provided. The deployment replaces a single application container and may briefly interrupt service.
 
-```bash
-docker run -e MYSQL_USER=petclinic -e MYSQL_PASSWORD=petclinic -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=petclinic -p 3306:3306 mysql:26.10
-```
+## Credits
 
-or
+**Soham Bhosale** — DevOps implementation and Azure deployment.
 
-```bash
-docker run -e POSTGRES_USER=petclinic -e POSTGRES_PASSWORD=petclinic -e POSTGRES_DB=petclinic -p 5432:5432 postgres:19.0
-```
-
-Further documentation is provided for [MySQL](https://github.com/spring-projects/spring-petclinic/blob/main/src/main/resources/db/mysql/petclinic_db_setup_mysql.txt)
-and [PostgreSQL](https://github.com/spring-projects/spring-petclinic/blob/main/src/main/resources/db/postgres/petclinic_db_setup_postgres.txt).
-
-Instead of vanilla `docker` you can also use the provided `docker-compose.yml` file to start the database containers. Each one has a service named after the Spring profile:
-
-```bash
-docker compose up mysql
-```
-
-or
-
-```bash
-docker compose up postgres
-```
-
-## Test Applications
-
-At development time we recommend you use the test applications set up as `main()` methods in `PetClinicIntegrationTests` (using the default H2 database and also adding Spring Boot Devtools), `MySqlTestApplication` and `PostgresIntegrationTests`. These are set up so that you can run the apps in your IDE to get fast feedback and also run the same classes as integration tests against the respective database. The MySql integration tests use Testcontainers to start the database in a Docker container, and the Postgres tests use Docker Compose to do the same thing.
-
-## Compiling the CSS
-
-There is a `petclinic.css` in `src/main/resources/static/resources/css`. It was generated from the `petclinic.scss` source, combined with the [Bootstrap](https://getbootstrap.com/) library. If you make changes to the `scss`, or upgrade Bootstrap, you will need to re-compile the CSS resources using the Maven profile "css", i.e. `./mvnw package -P css`. There is no build profile for Gradle to compile the CSS.
-
-## Working with Petclinic in your IDE
-
-### Prerequisites
-
-The following items should be installed in your system:
-
-- Java 17 or newer (full JDK, not a JRE)
-- [Git command line tool](https://help.github.com/articles/set-up-git)
-- Your preferred IDE
-  - Eclipse with the m2e plugin. Note: when m2e is available, there is a m2 icon in `Help -> About` dialog. If m2e is
-  not there, follow the installation process [here](https://www.eclipse.org/m2e/)
-  - [Spring Tools Suite](https://spring.io/tools) (STS)
-  - [IntelliJ IDEA](https://www.jetbrains.com/idea/)
-  - [VS Code](https://code.visualstudio.com)
-
-### Steps
-
-1. On the command line run:
-
-    ```bash
-    git clone https://github.com/spring-projects/spring-petclinic.git
-    ```
-
-1. Inside Eclipse or STS:
-
-    Open the project via `File -> Import -> Maven -> Existing Maven project`, then select the root directory of the cloned repo.
-
-    Then either build on the command line `./mvnw generate-resources` or use the Eclipse launcher (right-click on project and `Run As -> Maven install`) to generate the CSS. Run the application's main method by right-clicking on it and choosing `Run As -> Java Application`.
-
-1. Inside IntelliJ IDEA:
-
-    In the main menu, choose `File -> Open` and select the Petclinic [pom.xml](pom.xml). Click on the `Open` button.
-
-    - CSS files are generated from the Maven build. You can build them on the command line `./mvnw generate-resources` or right-click on the `spring-petclinic` project then `Maven -> Generates sources and Update Folders`.
-
-    - A run configuration named `PetClinicApplication` should have been created for you if you're using a recent Ultimate version. Otherwise, run the application by right-clicking on the `PetClinicApplication` main class and choosing `Run 'PetClinicApplication'`.
-
-1. Navigate to the Petclinic
-
-    Visit [http://localhost:8080](http://localhost:8080) in your browser.
-
-## Looking for something in particular?
-
-|Spring Boot Configuration | Class or Java property files  |
-|--------------------------|---|
-|The Main Class | [PetClinicApplication](https://github.com/spring-projects/spring-petclinic/blob/main/src/main/java/org/springframework/samples/petclinic/PetClinicApplication.java) |
-|Properties Files | [application.properties](https://github.com/spring-projects/spring-petclinic/blob/main/src/main/resources) |
-|Caching | [CacheConfiguration](https://github.com/spring-projects/spring-petclinic/blob/main/src/main/java/org/springframework/samples/petclinic/system/CacheConfiguration.java) |
-
-## Interesting Spring Petclinic branches and forks
-
-The Spring Petclinic "main" branch in the [spring-projects](https://github.com/spring-projects/spring-petclinic)
-GitHub org is the "canonical" implementation based on Spring Boot and Thymeleaf. There are
-[quite a few forks](https://spring-petclinic.github.io/docs/forks.html) in the GitHub org
-[spring-petclinic](https://github.com/spring-petclinic). If you are interested in using a different technology stack to implement the Pet Clinic, please join the community there.
-
-## Interaction with other open-source projects
-
-One of the best parts about working on the Spring Petclinic application is that we have the opportunity to work in direct contact with many Open Source projects. We found bugs/suggested improvements on various topics such as Spring, Spring Data, Bean Validation and even Eclipse! In many cases, they've been fixed/implemented in just a few days.
-Here is a list of them:
-
-| Name | Issue |
-|------|-------|
-| Spring JDBC: simplify usage of NamedParameterJdbcTemplate | [SPR-10256](https://github.com/spring-projects/spring-framework/issues/14889) and [SPR-10257](https://github.com/spring-projects/spring-framework/issues/14890) |
-| Bean Validation / Hibernate Validator: simplify Maven dependencies and backward compatibility |[HV-790](https://hibernate.atlassian.net/browse/HV-790) and [HV-792](https://hibernate.atlassian.net/browse/HV-792) |
-| Spring Data: provide more flexibility when working with JPQL queries | [DATAJPA-292](https://github.com/spring-projects/spring-data-jpa/issues/704) |
-
-## Contributing
-
-The [issue tracker](https://github.com/spring-projects/spring-petclinic/issues) is the preferred channel for bug reports, feature requests and submitting pull requests.
-
-For pull requests, editor preferences are available in the [editor config](.editorconfig) for easy use in common text editors. Read more and download plugins at <https://editorconfig.org>. All commits must include a __Signed-off-by__ trailer at the end of each commit message to indicate that the contributor agrees to the Developer Certificate of Origin.
-For additional details, please refer to the blog post [Hello DCO, Goodbye CLA: Simplifying Contributions to Spring](https://spring.io/blog/2025/01/06/hello-dco-goodbye-cla-simplifying-contributions-to-spring).
-
-## License
-
-The Spring PetClinic sample application is released under version 2.0 of the [Apache License](https://www.apache.org/licenses/LICENSE-2.0).
+Application source: [Spring PetClinic](https://github.com/spring-projects/spring-petclinic). Original licensing and notices apply.
