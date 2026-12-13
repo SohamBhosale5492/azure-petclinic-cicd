@@ -53,3 +53,14 @@ jmeter.log
 
 # Local deployment credentials
 /deploy/.env
+
+# Environment files and private credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+id_rsa
+id_ed25519
